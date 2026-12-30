@@ -204,14 +204,8 @@ std::string GridGameListView::getQuickSystemSelectLeftButton()
 
 bool GridGameListView::input(InputConfig* config, Input input)
 {
-	if (!UIModeController::getInstance()->isUIModeKid() && config->isMappedTo("select", input) && input.value)
-	{
-		Sound::getFromTheme(mTheme, getName(), "menuOpen")->play();
-		mWindow->pushGui(new GuiGamelistOptions(mWindow, this->mRoot->getSystem(), true));
+	if (handleSelect(config, input, true))
 		return true;
-
-		// Ctrl-R to reload a view when debugging
-	}
 
 	if(config->isMappedLike("left", input) || config->isMappedLike("right", input))
 		return GuiComponent::input(config, input);
