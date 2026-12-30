@@ -36,7 +36,7 @@ jobs:
           readelf -d emulationstation | grep NEEDED > out/needed-libraries.txt
           objdump -T emulationstation | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 > out/newest-glibc.txt
           sha256sum emulationstation > out/emulationstation.sha256
-          git rev-parse HEAD > out/commit.txt
+          echo "$GITHUB_SHA" > out/commit.txt
           cat out/needed-libraries.txt out/newest-glibc.txt out/emulationstation.sha256
       - uses: actions/upload-artifact@v4
         with:
