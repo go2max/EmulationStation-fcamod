@@ -4,6 +4,7 @@
 
 #include "guis/GuiDetectDevice.h"
 #include "guis/GuiMsgBox.h"
+#include "CardWatch.h"
 #include "utils/FileSystemUtil.h"
 #include "views/ViewController.h"
 #include "CollectionSystemManager.h"
@@ -640,6 +641,7 @@ int main(int argc, char* argv[])
 			deltaTime = 1000;
 
 		processAudioTitles(&window);
+		CardWatch::update(&window, deltaTime);
 
 		window.update(deltaTime);
 		window.render();
