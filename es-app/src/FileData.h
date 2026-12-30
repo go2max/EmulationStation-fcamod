@@ -74,6 +74,9 @@ public:
 
 	// Returns our best guess at the "real" name for this file (will attempt to perform MAME name translation)
 	std::string getDisplayName() const;
+	// One short line such as "12 h 40 m played · 9 times · last 2 days ago",
+	// or empty for a game never played (or when the setting is off).
+	std::string getPlayDetails();
 
 	// As above, but also remove parenthesis
 	std::string getCleanName() const;
@@ -169,5 +172,14 @@ private:
 	bool	mOwnsChildrens;
 	bool	mIsDisplayableAsVirtualFolder;
 };
+
+// A game's description with its play details line on top (when there is one).
+inline std::string withPlayDetails(FileData* file, const std::string& desc)
+{
+	const std::string line = file->getPlayDetails();
+	if (line.empty())
+		return desc;
+	return desc.empty() ? line : line + "\n\n" + desc;
+}
 
 #endif // ES_APP_FILE_DATA_H

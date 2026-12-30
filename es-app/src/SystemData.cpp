@@ -176,6 +176,10 @@ void SystemData::populateFolder(FolderData* folder, std::unordered_map<std::stri
 			std::string fn = Utils::String::toLower(Utils::FileSystem::getFileName(fileInfo.path));
 			// Don't loose time looking in downloaded_images, downloaded_videos & media folders
 
+			// games put away with "Archive this game" stay out of the list
+			if (fn == "archived")
+				continue;
+
 			if (Settings::getInstance()->getBool("ScanPorts") == 1){
 				if (Utils::String::startsWith(fn, "downloaded_") || fn == "media" || fn == "images" || fn == "videos" || fn == "ppsspp" || Utils::String::startsWith(fn, "."))
 				  continue;

@@ -30,6 +30,7 @@ private:
 	void addTextFilterToMenu();
 	void openGamelistFilter();
 	void openMetaDataEd();
+	void archiveGame();
 	void startEditMode();
 	void exitEditMode();
 	void jumpToLetter();

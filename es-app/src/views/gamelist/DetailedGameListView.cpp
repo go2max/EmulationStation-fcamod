@@ -381,7 +381,7 @@ void DetailedGameListView::updateInfoPanel()
 		if (mMarquee != nullptr)
 			mMarquee->setImage(file->getMarqueePath(), false, mMarquee->getMaxSizeInfo());
 
-		mDescription.setText(getMetadata(file, "desc"));
+		mDescription.setText(withPlayDetails(file, getMetadata(file, "desc")));
 		mDescContainer.reset();
 
 		mRating.setValue(getMetadata(file, "rating"));

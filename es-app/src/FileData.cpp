@@ -4,6 +4,7 @@
 #include "utils/FileSystemUtil.h"
 #include "utils/StringUtil.h"
 #include "utils/TimeUtil.h"
+#include <ctime>
 #include "AudioManager.h"
 #include "CollectionSystemManager.h"
 #include "FileFilterIndex.h"
@@ -273,6 +274,59 @@ FileData* FileData::getSourceFileData()
 	return this;
 }
 
+std::string FileData::getPlayDetails()
+{
+	if (getType() != GAME || !Settings::getInstance()->getBool("ShowPlayDetails"))
+		return "";
+
+	MetaDataList& md = getSourceFileData()->getMetadata();
+	std::vector<std::string> parts;
+	char buf[64];
+
+	const long long secs = md.getInt("gametime");
+	if (secs >= 3600)
+	{
+		snprintf(buf, sizeof(buf), "%lld h %lld m played", secs / 3600, (secs % 3600) / 60);
+		parts.push_back(buf);
+	}
+	else if (secs >= 60)
+	{
+		snprintf(buf, sizeof(buf), "%lld m played", secs / 60);
+		parts.push_back(buf);
+	}
+	else if (secs > 0)
+		parts.push_back("under a minute played");
+
+	const int count = md.getInt("playcount");
+	if (count == 1)
+		parts.push_back("1 time");
+	else if (count > 1)
+	{
+		snprintf(buf, sizeof(buf), "%d times", count);
+		parts.push_back(buf);
+	}
+
+	// last played, only when the clock makes sense (no real-time clock on many handhelds)
+	const Utils::Time::DateTime last(md.get("lastplayed"));
+	const time_t now = Utils::Time::now();
+	if (last.getTime() > 0 && now >= last.getTime())
+	{
+		const Utils::Time::Duration dur(now - last.getTime());
+		if (dur.getDays() > 0)
+			snprintf(buf, sizeof(buf), "last %d day%s ago", dur.getDays(), dur.getDays() > 1 ? "s" : "");
+		else if (dur.getHours() > 0)
+			snprintf(buf, sizeof(buf), "last %d hour%s ago", dur.getHours(), dur.getHours() > 1 ? "s" : "");
+		else
+			snprintf(buf, sizeof(buf), "last played just now");
+		parts.push_back(buf);
+	}
+
+	std::string line;
+	for (size_t i = 0; i < parts.size(); i++)
+		line += (i ? " \xC2\xB7 " : "") + parts[i];
+	return line;
+}
+
 void FileData::launchGame(Window* window)
 {
 	LOG(LogInfo) << "Attempting to launch game...";
@@ -343,7 +397,9 @@ void FileData::launchGame(Window* window)
 
 	LOG(LogInfo) << "	" << command;
 
+	const time_t playStart = time(NULL);
 	int exitCode = runSystemCommand(command, getDisplayName(), hideWindow ? NULL : window);
+	const time_t playEnd = time(NULL);
 	if (exitCode != 0)
 	{
 		LOG(LogWarning) << "...launch terminated with nonzero exit code " << exitCode << "!";
@@ -356,6 +412,19 @@ void FileData::launchGame(Window* window)
 	VolumeControl::getInstance()->init();
 	AudioManager::getInstance()->init();	
 	window->normalizeNextUpdate();
+
+	// add this session to the time played (ignored if the clock jumped,
+	// e.g. no real-time clock and the time was set from the network)
+	const double played = difftime(playEnd, playStart);
+	if (played >= 1 && played < 24 * 60 * 60)
+	{
+		FileData* gameToUpdate = getSourceFileData();
+		long long total = (long long)gameToUpdate->getMetadata().getInt("gametime") + (long long)played;
+		gameToUpdate->getMetadata().set("gametime", std::to_string(total));
+		// saved below with the play count, or here when that is skipped
+		if (!((exitCode == 0) && !(Utils::FileSystem::exists("/usr/local/bin/quickmode.sh"))))
+			saveToGamelistRecovery(gameToUpdate);
+	}
 
 	//update number of times the game has been launched
 	if ((exitCode == 0) && !(Utils::FileSystem::exists("/usr/local/bin/quickmode.sh")))
