@@ -18,6 +18,11 @@
 #include "guis/GuiMsgBox.h"
 #include "scrapers/ThreadedScraper.h"
 #include "guis/GuiMenu.h"
+#include "utils/FileSystemUtil.h"
+#include "utils/StringUtil.h"
+#include "Log.h"
+#include <cstdio>
+#include <regex>
 
 std::vector<std::string> GuiGamelistOptions::gridSizes {
 	"automatic",
@@ -328,6 +333,20 @@ GuiGamelistOptions::GuiGamelistOptions(Window* window, SystemData* system, bool 
 		mMenu.addRow(row);
 	}
 
+	// move a game you don't want right now, with its saves, into the system's "archived" folder
+	if (UIModeController::getInstance()->isUIModeFull() && !fromPlaceholder && file->getType() == GAME
+		&& file->getSourceFileData()->getSystem()->getName() != "ports" && !(system->getName() == "options"))
+	{
+		row.elements.clear();
+		row.addElement(std::make_shared<TextComponent>(mWindow, _("ARCHIVE THIS GAME"), ThemeData::getMenuTheme()->Text.font, ThemeData::getMenuTheme()->Text.color), true);
+		row.makeAcceptInputHandler([this] {
+			mWindow->pushGui(new GuiMsgBox(mWindow,
+				_("MOVE THIS GAME AND ITS SAVES TO THE ARCHIVED FOLDER?") + "\n" + _("NOTHING IS DELETED."),
+				_("YES"), [this] { archiveGame(); }, _("NO"), nullptr));
+		});
+		mMenu.addRow(row);
+	}
+
 	if (UIModeController::getInstance()->isUIModeFull() && !fromPlaceholder && !(mSystem->isCollection() && file->getType() == FOLDER) && !(system->getName() == "options"))
 	{
 		row.elements.clear();
@@ -495,6 +514,84 @@ void GuiGamelistOptions::startEditMode()
 void GuiGamelistOptions::exitEditMode()
 {
 	CollectionSystemManager::get()->exitEditMode();
+	delete this;
+}
+
+// Save files that belong to a game: same name plus a save ending, e.g.
+// "Zelda.srm", "Zelda.state3", "Zelda.state.auto", "Zelda.state.auto.png".
+static bool isSaveFileOf(const std::string& name, const std::string& stem)
+{
+	if (name.size() <= stem.size() + 1 || name.compare(0, stem.size() + 1, stem + ".") != 0)
+		return false;
+	static const std::regex saveEnding("^(srm|sav|rtc|eep|sra|fla|mpk|mcr|mcd|ldci|state[0-9]*|state\\.auto|auto)(\\.png)?$", std::regex::icase);
+	return std::regex_match(name.substr(stem.size() + 1), saveEnding);
+}
+
+void GuiGamelistOptions::archiveGame()
+{
+	FileData* file = getGamelist()->getCursor()->getSourceFileData();
+	if (file == nullptr || file->getType() != GAME)
+		return;
+
+	const std::string gamePath = file->getPath();
+	const std::string dir = Utils::FileSystem::getParent(gamePath);
+	const std::string root = file->getSystem()->getRootFolder()->getPath();
+	const std::string stem = Utils::FileSystem::getStem(gamePath);
+	const std::string gameName = Utils::FileSystem::getFileName(gamePath);
+
+	// keep the same sub-folders inside archived/
+	std::string rel = dir.size() > root.size() ? dir.substr(root.size()) : "";
+	const std::string dest = root + "/archived" + rel;
+
+	// the game file (or folder), files of a multi-file game ("Game (Track 1).bin"),
+	// and its saves and save states
+	// only a disc sheet (cue, gdi, m3u...) has track files named after it; for other
+	// games "Name (" would also catch other versions such as "Name (Rev 1)"
+	const std::string ext = Utils::String::toLower(Utils::FileSystem::getExtension(gamePath));
+	const bool isDiscSheet = ext == ".cue" || ext == ".gdi" || ext == ".m3u" || ext == ".ccd" || ext == ".toc";
+
+	std::vector<std::string> toMove;
+	for (auto f : Utils::FileSystem::getDirContent(dir, false, true))
+	{
+		const std::string name = Utils::FileSystem::getFileName(f);
+		if (name == gameName || isSaveFileOf(name, stem) ||
+			(isDiscSheet && name.compare(0, stem.size() + 2, stem + " (") == 0 && Utils::FileSystem::isRegularFile(f)))
+			toMove.push_back(f);
+	}
+
+	// check everything first, so nothing is half moved
+	std::string problem;
+	if (!Utils::FileSystem::createDirectory(dest))
+		problem = _("COULD NOT MAKE THE ARCHIVED FOLDER");
+	for (auto& f : toMove)
+		if (problem.empty() && Utils::FileSystem::exists(dest + "/" + Utils::FileSystem::getFileName(f)))
+			problem = _("A FILE WITH THE SAME NAME IS ALREADY ARCHIVED") + ":\n" + Utils::FileSystem::getFileName(f);
+
+	std::vector<std::pair<std::string, std::string>> moved;
+	for (auto& f : toMove)
+	{
+		if (!problem.empty())
+			break;
+		const std::string to = dest + "/" + Utils::FileSystem::getFileName(f);
+		if (std::rename(f.c_str(), to.c_str()) == 0)
+			moved.push_back(std::make_pair(f, to));
+		else
+			problem = _("COULD NOT MOVE") + ":\n" + Utils::FileSystem::getFileName(f);
+	}
+
+	if (!problem.empty())
+	{
+		// put back anything already moved
+		for (auto it = moved.rbegin(); it != moved.rend(); ++it)
+			std::rename(it->second.c_str(), it->first.c_str());
+		mWindow->pushGui(new GuiMsgBox(mWindow, problem + "\n" + _("NOTHING WAS CHANGED."), _("OK"), nullptr));
+		return;
+	}
+
+	LOG(LogInfo) << "Archived " << gamePath << " and " << (moved.size() - 1) << " related files to " << dest;
+
+	CollectionSystemManager::get()->deleteCollectionFiles(file);
+	ViewController::get()->getGameListView(file->getSystem()).get()->remove(file, false);
 	delete this;
 }
 

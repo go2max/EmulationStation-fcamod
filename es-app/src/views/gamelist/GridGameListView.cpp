@@ -607,7 +607,7 @@ void GridGameListView::updateInfoPanel()
 		if (mMarquee != nullptr)
 			mMarquee->setImage(file->getMarqueePath(), false, mMarquee->getMaxSizeInfo());
 
-		mDescription.setText(file->getMetadata().get("desc"));
+		mDescription.setText(withPlayDetails(file, file->getMetadata().get("desc")));
 		mDescContainer.reset();
 
 		mRating.setValue(file->getMetadata().get("rating"));

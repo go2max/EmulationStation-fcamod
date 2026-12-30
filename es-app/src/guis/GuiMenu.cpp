@@ -1135,6 +1135,12 @@ void GuiMenu::openUISettings()
 	if (!transition_style->hasSelection())
 		transition_style->selectFirstItem();
 
+	// one short line of play details (time played, times, last played) above a game's description
+	auto play_details = std::make_shared<SwitchComponent>(mWindow);
+	play_details->setState(Settings::getInstance()->getBool("ShowPlayDetails"));
+	s->addWithLabel(_("SHOW PLAY DETAILS"), play_details);
+	s->addSaveFunc([play_details] { Settings::getInstance()->setBool("ShowPlayDetails", play_details->getState()); });
+
 	// how long a long game name or description waits before it starts to scroll
 	auto scroll_delay = std::make_shared<SliderComponent>(mWindow, 0.f, 10.f, 0.5f, "s");
 	scroll_delay->setValue((float)Settings::getInstance()->getInt("ScrollStartDelay") / 1000.f);
