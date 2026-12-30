@@ -1,0 +1,39 @@
+name: Build for dArkOS (RK3326, arm64)
+on:
+  push:
+    branches: [build-tekko]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    steps:
+      - name: Install build tools (as dArkOS's build does)
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git cmake build-essential pkg-config \
+            libsdl2-dev libsdl2-mixer-dev libfreetype-dev libfreeimage-dev \
+            libcurl4-openssl-dev libvlc-dev libvlccore-dev rapidjson-dev \
+            libasound2-dev libgles-dev libegl-dev libdrm-dev file binutils
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build
+        run: |
+          cmake -DGLES=ON .
+          make -j"$(nproc)"
+          file emulationstation
+      - name: Record what it needs on the Tekko
+        run: |
+          mkdir out
+          cp emulationstation out/
+          readelf -d emulationstation | grep NEEDED > out/needed-libraries.txt
+          objdump -T emulationstation | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 > out/newest-glibc.txt
+          sha256sum emulationstation > out/emulationstation.sha256
+          git rev-parse HEAD > out/commit.txt
+          cat out/needed-libraries.txt out/newest-glibc.txt out/emulationstation.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulationstation-dArkOS-rk3326-arm64
+          path: out/
