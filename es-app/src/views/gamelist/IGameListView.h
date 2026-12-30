@@ -34,6 +34,7 @@ public:
 	virtual void setCursor(FileData*) = 0;
 
 	virtual bool input(InputConfig* config, Input input) override;
+	virtual void update(int deltaTime) override;
 	virtual void remove(FileData* game, bool deleteFile) = 0;
 
 	virtual const char* getName() const = 0;
@@ -49,6 +50,10 @@ public:
 	virtual std::vector<FileData*> getFileDataEntries() = 0;
 
 protected:
+	// SELECT: a short press opens the options menu, a hold of HOLD_SELECT_MS shows the game's details.
+	bool handleSelect(InputConfig* config, Input input, bool grid);
+	int mSelectHeldMs = -1;
+	bool mSelectGrid = false;
 	std::string mCustomThemeName;
 
 	FolderData* mRoot;
