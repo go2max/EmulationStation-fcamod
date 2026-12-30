@@ -4,7 +4,7 @@
 #include <cctype>
 
 #include "FileData.h"
-#include "Renderer.h"
+#include "renderers/Renderer.h"
 #include "ThemeData.h"
 #include "InputConfig.h"
 #include "Window.h"
