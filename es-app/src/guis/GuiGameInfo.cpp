@@ -15,6 +15,7 @@
 #include "utils/StringUtil.h"
 #include "views/ViewController.h"
 #include "CollectionSystemManager.h"
+#include "SystemData.h"
 #include "EsLocale.h"
 
 // The parts of the details line that are known, joined with a middle dot.
@@ -120,11 +121,9 @@ static void openAddToFolder(Window* window, FileData* game)
 	{
 		const std::string name = it->first;
 		auto sw = std::make_shared<SwitchComponent>(window, mgr->isGameInCustomCollection(game, name));
-		sw->setOnChangedCallback([mgr, game, name, sw]
+		sw->setOnChangedCallback([mgr, game, name]
 		{
-			bool inIt = mgr->toggleGameInCustomCollection(game, name);
-			if (inIt != sw->getState())
-				sw->setState(inIt);
+			mgr->toggleGameInCustomCollection(game, name);
 		});
 		s->addWithLabel(Utils::String::toUpper(name), sw);
 	}
@@ -145,6 +144,7 @@ static void openAddToFolder(Window* window, FileData* game)
 
 			std::string made = CollectionSystemManager::get()->createCustomCollectionWithGame(game, name);
 			ViewController::get()->reloadAll(window);
+			window->endRenderLoadingScreen();
 
 			char msg[512];
 			snprintf(msg, 512, _("Added '%s' to '%s'").c_str(), Utils::String::removeParenthesis(game->getName()).c_str(), Utils::String::toUpper(made).c_str());
@@ -163,14 +163,16 @@ bool GuiGameInfo::input(InputConfig* config, Input input)
 		delete this;
 		return true;
 	}
-	if (input.value != 0 && config->isMappedTo("y", input))
+	// Favorite and folders are for games, not the system's own menu entries.
+	const bool forGames = mGame->getSystem()->isGameSystem();
+	if (forGames && input.value != 0 && config->isMappedTo("y", input))
 	{
 		CollectionSystemManager::get()->toggleFavorite(mGame);
 		mDetails.setText(detailsOf(mGame));
 		updateHelpPrompts();
 		return true;
 	}
-	if (input.value != 0 && config->isMappedTo("x", input))
+	if (forGames && input.value != 0 && config->isMappedTo("x", input))
 	{
 		openAddToFolder(mWindow, mGame);
 		return true;
@@ -200,8 +202,11 @@ std::vector<HelpPrompt> GuiGameInfo::getHelpPrompts()
 {
 	std::vector<HelpPrompt> prompts;
 	prompts.push_back(HelpPrompt("up/down", "SCROLL"));
-	prompts.push_back(HelpPrompt("y", mGame->getFavorite() ? "UNFAVORITE" : "FAVORITE"));
-	prompts.push_back(HelpPrompt("x", "ADD TO FOLDER"));
+	if (mGame->getSystem()->isGameSystem())
+	{
+		prompts.push_back(HelpPrompt("y", mGame->getFavorite() ? "UNFAVORITE" : "FAVORITE"));
+		prompts.push_back(HelpPrompt("x", "ADD TO FOLDER"));
+	}
 	prompts.push_back(HelpPrompt("b", "CLOSE"));
 	return prompts;
 }

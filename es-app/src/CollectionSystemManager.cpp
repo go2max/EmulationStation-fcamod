@@ -386,12 +386,14 @@ void CollectionSystemManager::updateCollectionSystem(FileData* file, CollectionS
 			// we didn't find it here - we need to check if we should add it
 			if (name == "recent" && file->getMetadata().get("playcount") > "0" && includeFileInAutoCollections(file) ||
 				name == "favorites" && file->getMetadata().get("favorite") == "true") {
+				bool wasEmpty = rootFolder->getChildren().empty();
 				CollectionFileData* newGame = new CollectionFileData(file, curSys);
 				rootFolder->addChild(newGame);
 				curSys->addToIndex(newGame);
 				
 				ViewController::get()->onFileChanged(file, change);
-				ViewController::get()->getGameListView(curSys)->onFileChanged(newGame, change);
+				// The first game can change which kind of screen fits (with pictures or not), so that one rebuilds it.
+				ViewController::get()->getGameListView(curSys)->onFileChanged(newGame, wasEmpty ? FILE_METADATA_CHANGED : change);
 			}
 			else
 				return; // not in this collection before or after: nothing to update
@@ -596,16 +598,18 @@ void CollectionSystemManager::exitEditMode()
 // The folder's file is written at once, so a crash or a power cut does not lose the change.
 bool CollectionSystemManager::toggleInCustom(FileData* file, CollectionSystemData* data)
 {
-	CollectionSystemManager* mgr = this;
 	SystemData* sysData = data->system;
 	data->needsSave = true;
 	if (!data->isPopulated)
-		mgr->populateCustomCollection(data);
+		populateCustomCollection(data);
 
 	std::string key = file->getFullPath();
 	FolderData* rootFolder = sysData->getRootFolder();
 	FileData* collectionEntry = rootFolder->FindByPath(key);
-	SystemData* systemViewToUpdate = mgr->getSystemToView(sysData);
+	SystemData* systemViewToUpdate = getSystemToView(sysData);
+	// Only screens that already exist are updated: a folder that is switched off has none, and
+	// making one would leave a hidden screen holding entries that are deleted later.
+	std::shared_ptr<IGameListView> view = ViewController::get()->getGameListView(systemViewToUpdate, false);
 	bool inIt;
 
 	if (collectionEntry != nullptr)
@@ -614,28 +618,37 @@ bool CollectionSystemManager::toggleInCustom(FileData* file, CollectionSystemDat
 		sysData->removeFromIndex(collectionEntry);
 		if (systemViewToUpdate != sysData)
 			systemViewToUpdate->removeFromIndex(collectionEntry);
-		ViewController::get()->getGameListView(systemViewToUpdate).get()->remove(collectionEntry, false);
+		if (view != nullptr)
+			view->remove(collectionEntry, false); // deletes the entry
+		else
+			delete collectionEntry; // removes itself from the folder
 	}
 	else
 	{
 		inIt = true;
+		bool wasEmpty = rootFolder->getChildren().empty();
 		CollectionFileData* newGame = new CollectionFileData(file, sysData);
 		rootFolder->addChild(newGame);
 		sysData->addToIndex(newGame);
-		ViewController::get()->getGameListView(systemViewToUpdate)->onFileChanged(newGame, FILE_DISPLAY_CHANGED);
-		ViewController::get()->onFileChanged(systemViewToUpdate->getRootFolder(), FILE_SORTED);
 		if (systemViewToUpdate != sysData)
 			systemViewToUpdate->addToIndex(newGame);
+		if (view != nullptr)
+		{
+			// The first game can change which kind of screen fits (with pictures or not), so that one rebuilds it.
+			view->onFileChanged(newGame, wasEmpty ? FILE_METADATA_CHANGED : FILE_DISPLAY_CHANGED);
+			ViewController::get()->onFileChanged(systemViewToUpdate->getRootFolder(), FILE_SORTED);
+		}
 	}
-	mgr->updateCollectionFolderMetadata(sysData);
-	mgr->saveCustomCollection(sysData);
+	updateCollectionFolderMetadata(sysData);
+	saveCustomCollection(sysData);
 	return inIt;
 }
 
-static void showAddedOrRemoved(Window* window, FileData* file, const std::string& where, bool added)
+// Takes the name, not the game: the list entry may already be deleted when this runs.
+static void showAddedOrRemoved(Window* window, const std::string& gameName, const std::string& where, bool added)
 {
 	char trstring[512];
-	std::string name = Utils::String::removeParenthesis(file->getName());
+	std::string name = Utils::String::removeParenthesis(gameName);
 	if (added)
 		snprintf(trstring, 512, _("Added '%s' to '%s'").c_str(), name.c_str(), Utils::String::toUpper(where).c_str());
 	else
@@ -648,29 +661,28 @@ bool CollectionSystemManager::toggleFavorite(FileData* file)
 	if (file->getType() != GAME)
 		return false;
 
-	SystemData* sysData = file->getSourceFileData()->getSystem();
-	sysData->removeFromIndex(file);
+	// In the Favorites list, file is that list's entry, and taking the favorite off deletes it.
+	// So keep what is needed now and use only the game itself afterwards.
+	FileData* game = file->getSourceFileData();
+	const std::string name = file->getName();
+	SystemData* sysData = game->getSystem();
 
-	MetaDataList* md = &file->getSourceFileData()->getMetadata();
+	sysData->removeFromIndex(game);
+	MetaDataList* md = &game->getMetadata();
 	bool adding = md->get("favorite") == "false";
 	md->set("favorite", adding ? "true" : "false");
-
-	sysData->addToIndex(file);
-	saveToGamelistRecovery(file);
+	sysData->addToIndex(game);
+	saveToGamelistRecovery(game);
 
 	// Only the favorite mark changed, so the lists are filled again rather than every screen
 	// showing the game being rebuilt (that rebuild took about 5 seconds with a big list).
-	refreshCollectionSystems(file->getSourceFileData(), FILE_DISPLAY_CHANGED);
+	refreshCollectionSystems(game, FILE_DISPLAY_CHANGED);
 
-	SystemData* systemViewToUpdate = getSystemToView(sysData);
-	if (systemViewToUpdate != NULL)
-	{
-		ViewController::get()->onFileChanged(file, FILE_DISPLAY_CHANGED);
-		if (systemViewToUpdate != file->getSystem())
-			ViewController::get()->getGameListView(systemViewToUpdate)->onFileChanged(file, FILE_DISPLAY_CHANGED);
-	}
+	std::shared_ptr<IGameListView> view = ViewController::get()->getGameListView(getSystemToView(sysData), false);
+	if (view != nullptr)
+		view->onFileChanged(game, FILE_DISPLAY_CHANGED);
 
-	showAddedOrRemoved(mWindow, file, "Favorites", adding);
+	showAddedOrRemoved(mWindow, name, "Favorites", adding);
 	return true;
 }
 
@@ -683,8 +695,9 @@ bool CollectionSystemManager::toggleGameInCollection(FileData* file)
 	if (!mIsEditingCustom)
 		return toggleFavorite(file);
 
+	const std::string name = file->getName(); // file may be the folder's own entry, deleted by the toggle
 	bool added = toggleInCustom(file, mEditingCollectionSystemData);
-	showAddedOrRemoved(mWindow, file, mEditingCollection, added);
+	showAddedOrRemoved(mWindow, name, mEditingCollection, added);
 	return true;
 }
 
@@ -694,8 +707,9 @@ bool CollectionSystemManager::toggleGameInCustomCollection(FileData* file, const
 	if (file->getType() != GAME || it == mCustomCollectionSystemsData.end())
 		return false;
 
+	const std::string name = file->getName();
 	bool added = toggleInCustom(file, &it->second);
-	showAddedOrRemoved(mWindow, file, collectionName, added);
+	showAddedOrRemoved(mWindow, name, collectionName, added);
 	return added;
 }
 

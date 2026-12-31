@@ -1145,9 +1145,9 @@ void GuiMenu::openUISettings()
 	auto rating_in_list = std::make_shared<SwitchComponent>(mWindow);
 	rating_in_list->setState(Settings::getInstance()->getBool("ShowRatingInList"));
 	s->addWithLabel(_("SHOW RATING IN GAME LIST"), rating_in_list);
-	s->addSaveFunc([rating_in_list] {
+	s->addSaveFunc([rating_in_list, s] {
 		if (Settings::getInstance()->setBool("ShowRatingInList", rating_in_list->getState()))
-			ViewController::get()->reloadAll();
+			s->setVariable("reloadAll", true); // the lists are rebuilt when the settings close, with a loading screen
 	});
 
 	// how long a long game name or description waits before it starts to scroll
