@@ -51,7 +51,9 @@ static std::string detailsOf(FileData* game)
 	return line;
 }
 
-GuiGameInfo::GuiGameInfo(Window* window, FileData* game) : GuiComponent(window), mGame(game),
+// The popup keeps the game itself, not the list entry it was opened from: taking the game out of
+// Favorites or a folder deletes that entry while the popup is still open.
+GuiGameInfo::GuiGameInfo(Window* window, FileData* game) : GuiComponent(window), mGame(game->getSourceFileData()),
 	mBackground(window, ":/frame.png"), mTitle(window), mDetails(window), mDescContainer(window), mDescription(window)
 {
 	auto theme = ThemeData::getMenuTheme();
@@ -70,18 +72,18 @@ GuiGameInfo::GuiGameInfo(Window* window, FileData* game) : GuiComponent(window),
 	mTitle.setFont(theme->Title.font);
 	mTitle.setColor(theme->Title.color);
 	mTitle.setHorizontalAlignment(ALIGN_CENTER);
-	mTitle.setText(game->getName());
+	mTitle.setText(mGame->getName());
 	mTitle.setSize(inner, 0);
 	mTitle.setPosition(pad, pad * 0.6f);
 
 	mDetails.setFont(theme->TextSmall.font);
 	mDetails.setColor(theme->TextSmall.color);
 	mDetails.setHorizontalAlignment(ALIGN_CENTER);
-	mDetails.setText(detailsOf(game));
+	mDetails.setText(detailsOf(mGame));
 	mDetails.setSize(inner, 0);
 	mDetails.setPosition(pad, mTitle.getPosition().y() + mTitle.getSize().y() + pad * 0.3f);
 
-	std::string desc = game->getMetadata().get("desc");
+	std::string desc = mGame->getMetadata().get("desc");
 	if (desc.empty())
 		desc = "No description for this game.";
 	mDescription.setFont(theme->Text.font);
