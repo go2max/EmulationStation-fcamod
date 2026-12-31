@@ -9,12 +9,21 @@
 #include "InputConfig.h"
 #include "Window.h"
 #include "resources/Font.h"
+#include "components/SwitchComponent.h"
+#include "guis/GuiSettings.h"
+#include "guis/GuiTextEditPopupKeyboard.h"
+#include "utils/StringUtil.h"
+#include "views/ViewController.h"
+#include "CollectionSystemManager.h"
+#include "EsLocale.h"
 
 // The parts of the details line that are known, joined with a middle dot.
 static std::string detailsOf(FileData* game)
 {
 	MetaDataList& md = game->getMetadata();
 	std::vector<std::string> parts;
+	if (game->getFavorite())
+		parts.push_back("Favorite");
 	const std::string dev = md.get("developer");
 	const std::string pub = md.get("publisher");
 	if (!dev.empty())
@@ -42,7 +51,7 @@ static std::string detailsOf(FileData* game)
 	return line;
 }
 
-GuiGameInfo::GuiGameInfo(Window* window, FileData* game) : GuiComponent(window),
+GuiGameInfo::GuiGameInfo(Window* window, FileData* game) : GuiComponent(window), mGame(game),
 	mBackground(window, ":/frame.png"), mTitle(window), mDetails(window), mDescContainer(window), mDescription(window)
 {
 	auto theme = ThemeData::getMenuTheme();
@@ -96,12 +105,72 @@ GuiGameInfo::GuiGameInfo(Window* window, FileData* game) : GuiComponent(window),
 	setPosition((sw - width) / 2, (sh - height) / 2);
 }
 
+// The list of the person's folders (custom collections), each with an on/off switch that adds the
+// game or takes it out at once, and NEW FOLDER... at the end, which makes one with the game in it.
+static void openAddToFolder(Window* window, FileData* game)
+{
+	CollectionSystemManager* mgr = CollectionSystemManager::get();
+	auto s = new GuiSettings(window, _("ADD TO FOLDER"));
+	s->setSubTitle(game->getName());
+
+	auto folders = mgr->getCustomCollectionSystems();
+	for (auto it = folders.cbegin(); it != folders.cend(); it++)
+	{
+		const std::string name = it->first;
+		auto sw = std::make_shared<SwitchComponent>(window, mgr->isGameInCustomCollection(game, name));
+		sw->setOnChangedCallback([mgr, game, name, sw]
+		{
+			bool inIt = mgr->toggleGameInCustomCollection(game, name);
+			if (inIt != sw->getState())
+				sw->setState(inIt);
+		});
+		s->addWithLabel(Utils::String::toUpper(name), sw);
+	}
+
+	s->addEntry(_("NEW FOLDER..."), true, [window, game]
+	{
+		window->pushGui(new GuiTextEditPopupKeyboard(window, _("New folder name"), "", [window, game](const std::string& value)
+		{
+			std::string name = Utils::String::trim(value);
+			if (name.empty())
+				return;
+			// The keyboard deletes itself after this; take it off the screen first, then close the
+			// folder list and the details box, because the screens are rebuilt to show the new folder.
+			GuiComponent* keyboard = window->peekGui();
+			window->removeGui(keyboard);
+			while (window->peekGui() && window->peekGui() != ViewController::get())
+				delete window->peekGui();
+
+			std::string made = CollectionSystemManager::get()->createCustomCollectionWithGame(game, name);
+			ViewController::get()->reloadAll(window);
+
+			char msg[512];
+			snprintf(msg, 512, _("Added '%s' to '%s'").c_str(), Utils::String::removeParenthesis(game->getName()).c_str(), Utils::String::toUpper(made).c_str());
+			window->displayNotificationMessage(msg, 4000);
+		}, false));
+	});
+
+	window->pushGui(s);
+}
+
 bool GuiGameInfo::input(InputConfig* config, Input input)
 {
 	// Only a press closes it: the SELECT release that follows the hold that opened it is ignored.
 	if (input.value != 0 && (config->isMappedTo("a", input) || config->isMappedTo("b", input) || config->isMappedTo("select", input)))
 	{
 		delete this;
+		return true;
+	}
+	if (input.value != 0 && config->isMappedTo("y", input))
+	{
+		CollectionSystemManager::get()->toggleFavorite(mGame);
+		mDetails.setText(detailsOf(mGame));
+		updateHelpPrompts();
+		return true;
+	}
+	if (input.value != 0 && config->isMappedTo("x", input))
+	{
+		openAddToFolder(mWindow, mGame);
 		return true;
 	}
 	// Up and down move the text by hand, past the auto scroll.
@@ -129,6 +198,8 @@ std::vector<HelpPrompt> GuiGameInfo::getHelpPrompts()
 {
 	std::vector<HelpPrompt> prompts;
 	prompts.push_back(HelpPrompt("up/down", "SCROLL"));
+	prompts.push_back(HelpPrompt("y", mGame->getFavorite() ? "UNFAVORITE" : "FAVORITE"));
+	prompts.push_back(HelpPrompt("x", "ADD TO FOLDER"));
 	prompts.push_back(HelpPrompt("b", "CLOSE"));
 	return prompts;
 }

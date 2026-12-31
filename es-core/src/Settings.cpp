@@ -214,6 +214,7 @@ void Settings::setDefaults()
 	mBoolMap["SortAllSystems"] = false;
 	mBoolMap["UseCustomCollectionsSystem"] = true;
 	mBoolMap["FavoritesFirst"] = true;
+	mBoolMap["ShowRatingInList"] = true; // a rating mark before each game name (4 and a star, or an empty star when not rated)
 	
 
 	mBoolMap["LocalArt"] = false;
