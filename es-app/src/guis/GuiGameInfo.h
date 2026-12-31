@@ -12,6 +12,7 @@ class FileData;
 // A box over the game list with the game's name, who made it, when, its genre,
 // the time played line, and its whole description, which scrolls by itself.
 // Opened by holding SELECT on a game. Closes with A, B or SELECT.
+// Y adds the game to favorites (or takes it out), X opens Add to folder.
 class GuiGameInfo : public GuiComponent
 {
 public:
@@ -22,6 +23,7 @@ public:
 	std::vector<HelpPrompt> getHelpPrompts() override;
 
 private:
+	FileData* mGame;
 	NinePatchComponent mBackground;
 	TextComponent mTitle;
 	TextComponent mDetails;

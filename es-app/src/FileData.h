@@ -23,7 +23,10 @@ enum FileChangeType
 	FILE_ADDED,
 	FILE_METADATA_CHANGED,
 	FILE_REMOVED,
-	FILE_SORTED
+	FILE_SORTED,
+	// Only how the game shows in the list changed (for example its favorite mark):
+	// the list is filled again, without rebuilding the whole screen.
+	FILE_DISPLAY_CHANGED
 };
 
 class FolderData;

@@ -50,6 +50,12 @@ void BasicGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
 
 void BasicGameListView::onFileChanged(FileData* file, FileChangeType change)
 {
+	if (change == FILE_DISPLAY_CHANGED)
+	{
+		ISimpleGameListView::onFileChanged(file, FILE_SORTED);
+		return;
+	}
+
 	if (change == FILE_METADATA_CHANGED)
 	{
 		// might switch to a detailed view
@@ -58,6 +64,34 @@ void BasicGameListView::onFileChanged(FileData* file, FileChangeType change)
 	}
 
 	ISimpleGameListView::onFileChanged(file, change);
+}
+
+// The rating mark before a game's name: "4" and a star for 4 stars out of 5, or an empty star when
+// it has no rating yet. Ratings are kept from 0 to 1; 0 means not rated.
+static std::string ratingMark(FileData* file)
+{
+	float rating = 0;
+	try { rating = std::stof(file->getMetadata().get("rating")); } catch (...) { rating = 0; }
+	if (!(rating > 0))
+		return _U("\uF006 ");
+	int stars = (int)(rating * 5.0f + 0.5f);
+	if (stars < 1) stars = 1;
+	if (stars > 5) stars = 5;
+	return std::to_string(stars) + _U("\uF005 ");
+}
+
+// The text of one line in the list: the marks, then the name.
+static std::string lineText(FileData* file, bool showFavoriteIcon, bool showRating)
+{
+	if (file->getType() == FOLDER)
+		return (file->getFavorite() && showFavoriteIcon ? _U("\uF005 ") : _U("\uF07B ")) + file->getName();
+
+	std::string text;
+	if (showRating)
+		text += ratingMark(file);
+	if (file->getFavorite() && showFavoriteIcon)
+		text += showRating ? _U("\uF004 ") : _U("\uF005 "); // a heart beside the rating star, so the two are not mixed up
+	return text + file->getName();
 }
 
 void BasicGameListView::populateList(const std::vector<FileData*>& files)
@@ -73,6 +107,7 @@ void BasicGameListView::populateList(const std::vector<FileData*>& files)
 	bool showFavoriteIcon = (systemName != "favorites" && systemShortName != "recent");
 	if (!showFavoriteIcon)
 		favoritesFirst = false;	
+	bool showRating = Settings::getInstance()->getBool("ShowRatingInList");
 
 	if (files.size() > 0)
 	{
@@ -88,34 +123,15 @@ void BasicGameListView::populateList(const std::vector<FileData*>& files)
 			{
 				if (!file->getFavorite())
 					continue;
-
-				if (showFavoriteIcon)
-					mList.add(_U("\uF005 ") + file->getName(), file, file->getType() == FOLDER);
-				else if (file->getType() == FOLDER)
-					mList.add(_U("\uF07B ") + file->getName(), file, true);
-				else
-					mList.add(file->getName(), file, false);
+				mList.add(lineText(file, showFavoriteIcon, showRating), file, file->getType() == FOLDER);
 			}
 		}
 
 		for (auto file : files)
 		{
-			if (file->getFavorite())
-			{
-				if (favoritesFirst)
-					continue;
-
-				if (showFavoriteIcon)
-				{
-					mList.add(_U("\uF005 ") + file->getName(), file, file->getType() == FOLDER);
-					continue;
-				}
-			}
-
-			if (file->getType() == FOLDER)
-				mList.add(_U("\uF07B ") + file->getName(), file, true);
-			else
-				mList.add(file->getName(), file, false);
+			if (file->getFavorite() && favoritesFirst)
+				continue;
+			mList.add(lineText(file, showFavoriteIcon, showRating), file, file->getType() == FOLDER);
 		}
 	}
 	else

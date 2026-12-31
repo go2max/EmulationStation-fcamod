@@ -720,6 +720,12 @@ void GridGameListView::remove(FileData *game, bool deleteFile)
 
 void GridGameListView::onFileChanged(FileData* file, FileChangeType change)
 {
+	if (change == FILE_DISPLAY_CHANGED)
+	{
+		ISimpleGameListView::onFileChanged(file, FILE_SORTED);
+		return;
+	}
+
 	if (change == FILE_METADATA_CHANGED)
 	{
 		// might switch to a detailed view

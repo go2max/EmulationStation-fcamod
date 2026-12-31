@@ -7,6 +7,8 @@
 #include <vector>
 #include <unordered_map>
 
+#include "FileData.h"
+
 class FileData;
 class FolderData;
 class SystemData;
@@ -89,8 +91,8 @@ public:
 	void loadEnabledListFromSettings();
 	void updateSystemsList();
 
-	void refreshCollectionSystems(FileData* file);
-	void updateCollectionSystem(FileData* file, CollectionSystemData sysData);
+	void refreshCollectionSystems(FileData* file, FileChangeType change = FILE_METADATA_CHANGED);
+	void updateCollectionSystem(FileData* file, CollectionSystemData sysData, FileChangeType change = FILE_METADATA_CHANGED);
 	void deleteCollectionFiles(FileData* file);
 
 	inline std::map<std::string, CollectionSystemData>& getAutoCollectionSystems() { return mAutoCollectionSystemsData; };
@@ -108,6 +110,15 @@ public:
 	inline bool isEditing() { return mIsEditingCustom; };
 	inline std::string getEditingCollection() { return mEditingCollection; };
 	bool toggleGameInCollection(FileData* file);
+
+	// Adds the game to favorites, or takes it out. Shows a short message.
+	bool toggleFavorite(FileData* file);
+	// Adds the game to a custom collection (folder), or takes it out, and saves the folder at once.
+	// Returns true when the game is in the folder afterwards.
+	bool toggleGameInCustomCollection(FileData* file, const std::string& collectionName);
+	bool isGameInCustomCollection(FileData* file, const std::string& collectionName);
+	// Makes a new custom collection, switches it on and puts the game in it. Returns its name.
+	std::string createCustomCollectionWithGame(FileData* file, const std::string& name);
 
 	SystemData* getSystemToView(SystemData* sys);
 	void updateCollectionFolderMetadata(SystemData* sys);
@@ -129,6 +140,7 @@ private:
 	SystemData* getAllGamesCollection();
 	SystemData* createNewCollectionEntry(std::string name, CollectionSystemDecl sysDecl, bool index = true);
 	
+	bool toggleInCustom(FileData* file, CollectionSystemData* data);
 	void populateCustomCollection(CollectionSystemData* sysData, std::unordered_map<std::string, FileData*>* pMap = nullptr);
 
 	void removeCollectionsFromDisplayedSystems();
