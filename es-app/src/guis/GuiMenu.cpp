@@ -35,8 +35,112 @@
 //#include <go2/display.h>
 #include "SystemConf.h"
 
+// Search all games: one search across every system, from the main menu. Shows the games whose
+// name contains the text, from all systems (not the collections, so each game shows once), and
+// goes to the chosen game in its own list.
+static std::string sLastSearch;
+static const size_t SEARCH_MAX_RESULTS = 200;
+
+static void showSearchResults(Window* window, const std::string& query)
+{
+	const std::string want = Utils::String::toUpper(query);
+	bool queryIsAscii = true;
+	for (unsigned char c : query) if (c >= 0x80) queryIsAscii = false;
+	// The same rule the game lists use: hidden folders stay hidden unless hidden files are shown.
+	const bool showHidden = Settings::getInstance()->getBool("ShowHiddenFiles") && !UIModeController::getInstance()->isUIModeKiosk();
+	struct Hit { FileData* game; SystemData* system; std::string upper; bool starts; };
+	std::vector<Hit> hits;
+
+	for (auto system : SystemData::sSystemVector)
+	{
+		if (system->isCollection() || !system->isGameSystem() || !system->isVisible())
+			continue;
+		FolderData* root = system->getRootFolder();
+		for (auto game : root->getFilesRecursive(GAME, true))
+		{
+			const std::string name = game->getName();
+			std::string upper = Utils::String::toUpper(name);
+			size_t at = upper.find(want);
+			if (at == std::string::npos)
+			{
+				// Pinyin matching only helps names or searches with non-English letters.
+				bool nameIsAscii = true;
+				for (unsigned char c : name) if (c >= 0x80) { nameIsAscii = false; break; }
+				if ((queryIsAscii && nameIsAscii) || !Utils::String::containsIgnoreCasePinyin(name, query))
+					continue;
+			}
+			// Skip games inside a folder that is hidden in the list.
+			bool inHiddenFolder = false;
+			if (!showHidden)
+				for (FolderData* f = game->getParent(); f && f != root; f = f->getParent())
+					if (f->getHidden()) { inHiddenFolder = true; break; }
+			if (inHiddenFolder)
+				continue;
+			hits.push_back({ game, system, upper, at == 0 });
+		}
+	}
+
+	if (hits.empty())
+	{
+		window->pushGui(new GuiMsgBox(window, _("NO GAMES FOUND FOR") + " '" + query + "'", _("OK"), nullptr));
+		return;
+	}
+
+	// Names that start with the text first, then A to Z.
+	std::stable_sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b)
+	{
+		if (a.starts != b.starts) return a.starts;
+		return a.upper < b.upper;
+	});
+
+	auto s = new GuiSettings(window, _("SEARCH ALL GAMES"));
+	char count[256];
+	if (hits.size() > SEARCH_MAX_RESULTS)
+		snprintf(count, sizeof(count), _("'%s': first %d of %d games").c_str(), query.c_str(), (int)SEARCH_MAX_RESULTS, (int)hits.size());
+	else
+		snprintf(count, sizeof(count), _("'%s': %d games").c_str(), query.c_str(), (int)hits.size());
+	s->setSubTitle(count);
+
+	for (size_t i = 0; i < hits.size() && i < SEARCH_MAX_RESULTS; i++)
+	{
+		FileData* game = hits[i].game;
+		SystemData* system = hits[i].system;
+		s->addEntry(game->getName() + "  [" + system->getFullName() + "]", false, [window, game, system]
+		{
+			// This runs inside the results list's own input, so close the menus a moment later.
+			window->postToUiThread([game, system](Window* w)
+			{
+				while (w->peekGui() && w->peekGui() != ViewController::get())
+					delete w->peekGui();
+				ViewController::get()->goToGameList(system);
+				AudioManager::getInstance()->themeChanged(system->getTheme()); // that system's music, as when moving between systems
+				auto view = ViewController::get()->getGameListView(system);
+				if (view)
+					view->setCursor(game);
+			});
+		});
+	}
+	window->pushGui(s);
+}
+
+static void openSearchAllGames(Window* window)
+{
+	window->pushGui(new GuiTextEditPopupKeyboard(window, _("SEARCH ALL GAMES"), sLastSearch, [window](const std::string& value)
+	{
+		std::string query = Utils::String::trim(value);
+		if (query.empty())
+			return;
+		sLastSearch = query;
+		showSearchResults(window, query);
+	}, false));
+}
+
 GuiMenu::GuiMenu(Window* window, bool animate) : GuiComponent(window), mMenu(window, _("MAIN MENU")), mVersion(window)
 {
+	// Not in kid mode: the search can't apply the kid-games rule the same way the lists do.
+	if (!UIModeController::getInstance()->isUIModeKid())
+		addEntry(_("SEARCH ALL GAMES"), true, [window] { openSearchAllGames(window); }, "iconGames");
+
 
 	addEntry(_("DISPLAY SETTINGS AND INFO"), true, [this] { openDisplaySettings(); }, "iconBrightnessctl");
 
